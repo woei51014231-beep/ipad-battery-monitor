@@ -341,6 +341,25 @@ def load_previous(path):
     return prev
 
 
+# 名稱裡允許出現的中文用字；其他連續 2 個以上的中文字視為可能是姓名
+SAFE_WORDS = ("桃小資訊課", "教師", "老師")
+
+
+def check_names(devices):
+    """發布前檢查裝置名稱與使用者名稱；疑似姓名就停止，只印裝置 ID（執行紀錄是公開的）。"""
+    bad = []
+    for d in devices:
+        for text in (d["name"], d["user"]):
+            text = re.sub(r"\s+", "", text or "")
+            for w in SAFE_WORDS:
+                text = text.replace(w, "|")
+            if re.search(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff]{2,}", text):
+                bad.append(str(d["id"]))
+                break
+    if bad:
+        raise SystemExit(f"有 {len(bad)} 台的名稱疑似含姓名，已停止發布。Jamf 裝置 ID：{'、'.join(bad)}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prev", default="prev.json")
@@ -377,6 +396,7 @@ def main():
         jamf.logout()
 
     devices = build(devs, prev, now)
+    check_names(devices)
     data = {
         "generatedAt": iso(now),
         "school": CFG.get("school", {}),
