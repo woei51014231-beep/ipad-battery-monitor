@@ -346,18 +346,19 @@ SAFE_WORDS = ("桃小資訊課", "教師", "老師")
 
 
 def check_names(devices):
-    """發布前檢查裝置名稱與使用者名稱；疑似姓名就停止，只印裝置 ID（執行紀錄是公開的）。"""
+    """發布前檢查裝置名稱與使用者名稱；疑似姓名就停止，只印裝置 ID、欄位與字數（執行紀錄是公開的）。"""
     bad = []
     for d in devices:
-        for text in (d["name"], d["user"]):
-            text = re.sub(r"\s+", "", text or "")
+        for field, raw in (("裝置名稱", d["name"]), ("使用者名稱", d["user"])):
+            text = re.sub(r"\s+", "", raw or "")
             for w in SAFE_WORDS:
                 text = text.replace(w, "|")
-            if re.search(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff]{2,}", text):
-                bad.append(str(d["id"]))
-                break
+            m = re.search(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff]{2,}", text)
+            if m:
+                head = next((p for p in ("TEA-", "TYESTHSD-") if text.upper().startswith(p)), "其他開頭")
+                bad.append(f"ID {d['id']} {field}（{head}，連續 {len(m.group())} 個中文字）")
     if bad:
-        raise SystemExit(f"有 {len(bad)} 台的名稱疑似含姓名，已停止發布。Jamf 裝置 ID：{'、'.join(bad)}")
+        raise SystemExit("名稱疑似含姓名，已停止發布：\n" + "\n".join(bad))
 
 
 def main():
