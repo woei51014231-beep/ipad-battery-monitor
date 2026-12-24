@@ -345,20 +345,26 @@ def load_previous(path):
 SAFE_WORDS = ("桃小資訊課", "教師", "老師")
 
 
-def check_names(devices):
-    """發布前檢查裝置名稱與使用者名稱；疑似姓名就停止，只印裝置 ID、欄位與字數（執行紀錄是公開的）。"""
-    bad = []
+def looks_like_name(raw):
+    text = re.sub(r"\s+", "", raw or "")
+    for w in SAFE_WORDS:
+        text = text.replace(w, "|")
+    return re.search(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff]{2,}", text) is not None
+
+
+def hide_names(devices):
+    """發布與推播前，把疑似含姓名的裝置名稱、使用者名稱遮住；執行紀錄是公開的，只印裝置 ID。"""
+    hidden = []
     for d in devices:
-        for field, raw in (("裝置名稱", d["name"]), ("使用者名稱", d["user"])):
-            text = re.sub(r"\s+", "", raw or "")
-            for w in SAFE_WORDS:
-                text = text.replace(w, "|")
-            m = re.search(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff]{2,}", text)
-            if m:
-                head = next((p for p in ("TEA-", "TYESTHSD-") if text.upper().startswith(p)), "其他開頭")
-                bad.append(f"ID {d['id']} {field}（{head}，連續 {len(m.group())} 個中文字）")
-    if bad:
-        raise SystemExit("名稱疑似含姓名，已停止發布：\n" + "\n".join(bad))
+        bad_name, bad_user = looks_like_name(d["name"]), looks_like_name(d["user"])
+        if bad_name:
+            d["name"] = f"名稱已隱藏（ID {d['id']}）"
+        if bad_user:
+            d["user"] = ""
+        if bad_name or bad_user:
+            hidden.append(str(d["id"]))
+    if hidden:
+        log(f"有 {len(hidden)} 台的名稱疑似含姓名，已遮住。Jamf 裝置 ID：{'、'.join(hidden)}")
 
 
 def main():
@@ -397,7 +403,7 @@ def main():
         jamf.logout()
 
     devices = build(devs, prev, now)
-    check_names(devices)
+    hide_names(devices)
     data = {
         "generatedAt": iso(now),
         "school": CFG.get("school", {}),
