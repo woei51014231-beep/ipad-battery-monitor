@@ -93,7 +93,12 @@ function message(data, [key, prefix, label]) {
 async function copy(text, btn) {
   const old = btn.textContent;
   try { await navigator.clipboard.writeText(text); btn.textContent = '已複製'; }
-  catch { btn.textContent = '請按住文字自行複製'; }
+  catch {
+    // 有些瀏覽器不開放剪貼簿，改用選取文字的舊方法
+    const box = document.getElementById('preview');
+    box.focus(); box.select();
+    btn.textContent = document.execCommand('copy') ? '已複製' : '請到下方自行複製';
+  }
   setTimeout(() => { btn.textContent = old; }, 2000);
 }
 
