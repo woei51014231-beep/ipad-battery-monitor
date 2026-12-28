@@ -58,7 +58,7 @@ const local = location.protocol === 'file:' || location.hostname === 'localhost'
 const GROUPS = [
   ['1', 'G1-S', '一年級'], ['2', 'G2-S', '二年級'], ['3', 'G3-S', '三年級'],
   ['4', 'G4-S', '四年級'], ['5', 'G5-S', '五年級'], ['6', 'G6-S', '六年級'],
-  ['601', 'TYESTHSD-61', '六年一班'], ['604', 'TYESTHSD-64', '六年四班'],
+  ['501', 'TYESTHSD-64', '五年一班'], ['604', 'TYESTHSD-61', '六年四班'],
   ['it', '桃小資訊課', '資訊課'], ['en', '英', '英語教室'],
 ];
 const app = document.getElementById('app');
@@ -185,7 +185,8 @@ function sendPage(data) {
     const res = await fetch(`${local ? PUBLIC : ''}data.json?t=${Date.now()}`, { cache: 'no-store' });
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
-    const key = new URLSearchParams(location.search).get('g');
+    const g = new URLSearchParams(location.search).get('g');
+    const key = g === '601' ? '604' : g; // 舊連結 601 的那台車改由六年四班管理
     const group = GROUPS.find((g) => g[0] === key);
     group ? teacherPage(data, group) : sendPage(data);
   } catch (e) {
