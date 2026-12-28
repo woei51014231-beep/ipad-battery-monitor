@@ -255,6 +255,47 @@ def build(devs, prev, now):
     return out
 
 
+def update_usage(devices, prev, now):
+    """每天記下「上課時間內可能有使用」的平板（推估：電量掉得比待機快）。
+
+    Jamf 沒有使用時間，所以用電量推估；邊充電邊用、只用幾分鐘的算不到。
+    電量紀錄超過 48 小時會抽樣，因此每次更新就先算好存起來，不能事後補算。
+    """
+    u = CFG.get("usage")
+    if not u:
+        return {}
+    hm = lambda x: tuple(int(v) for v in x.split(":"))
+    start, end, rate = hm(u.get("start", "08:00")), hm(u.get("end", "16:00")), u.get("dropPerHour", 5)
+    first, off = u.get("since", ""), set(u.get("holidays", []))
+    today = now.astimezone(TPE).date()
+    keep_from = (today - dt.timedelta(days=u.get("keepDays", 60))).isoformat()
+    old = prev.get("usage")
+    out = {k: {"used": list(v.get("used", [])), "seen": list(v.get("seen", []))}
+           for k, v in (old if isinstance(old, dict) else {}).items() if k >= keep_from and isinstance(v, dict)}
+    for back in (0, 1):  # 昨天也重算一次，補上較晚才回報的紀錄
+        day = today - dt.timedelta(days=back)
+        key = day.isoformat()
+        if day.weekday() >= 5 or key in off or key < first:
+            continue
+        rec = out.get(key, {})
+        used, seen = set(rec.get("used", [])), set(rec.get("seen", []))
+        for d in devices:
+            if d["kind"] != "student" or d["cart"] == "OTHER":
+                continue
+            pts = [(parse_time(t).astimezone(TPE), b) for t, b in d["history"]]
+            pts = [(t, b) for t, b in pts if t.date() == day and start <= (t.hour, t.minute) <= end]
+            if pts:
+                seen.add(d["id"])
+            for (t1, b1), (t2, b2) in zip(pts, pts[1:]):
+                hours = (t2 - t1).total_seconds() / 3600
+                if 0.3 <= hours <= 1.2 and (b1 - b2) / hours >= rate:
+                    used.add(d["id"])
+                    break
+        if seen:
+            out[key] = {"used": sorted(used), "seen": sorted(seen)}
+    return dict(sorted(out.items()))
+
+
 def summarize(devices):
     s = {"total": len(devices)}
     for f in ("critical", "low", "night", "persist", "stale"):
@@ -416,6 +457,7 @@ def main():
         "devices": devices,
         "alerted": notify(devices, prev, now),
         "inventoryCommandAt": iso(last_cmd),
+        "usage": update_usage(devices, prev, now),
     }
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
