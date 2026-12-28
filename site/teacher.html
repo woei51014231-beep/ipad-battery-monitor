@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>班級平板充電狀況</title>
+<link rel="icon" href="icon.svg">
+<style>
+:root { --bg:#f6f4ef; --card:#fff; --ink:#1f2a2e; --muted:#56636a; --line:#e3ded3; --brand:#1f6f5c; --crit:#b92c1f; --crit-bg:#fdecea; --low:#8f5200; --low-bg:#fdf1de; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:400 18px/1.6 "Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif; }
+main { width:min(760px,100% - 32px); margin:0 auto; padding:28px 0 40px; }
+h1 { margin:0; font-size:32px; line-height:1.3; }
+h2 { margin:32px 0 4px; font-size:22px; }
+p { margin:0; }
+.sub { color:var(--muted); font-size:16px; }
+.answer { margin-top:20px; padding:20px; border-radius:14px; background:var(--brand); color:#fff; font-size:24px; font-weight:700; line-height:1.4; }
+.answer small { display:block; font-size:16px; font-weight:400; }
+.nums { display:grid; grid-template-columns:repeat(auto-fill,minmax(92px,1fr)); gap:10px; margin:12px 0 0; padding:0; list-style:none; }
+.nums li { padding:8px 4px; border-radius:12px; text-align:center; background:var(--card); border:1px solid var(--line); }
+.nums b { display:block; font-size:28px; line-height:1.2; }
+.nums span { font-size:16px; }
+.crit li { background:var(--crit-bg); border-color:var(--crit); color:var(--crit); }
+.low li { background:var(--low-bg); border-color:var(--low); color:var(--low); }
+details { margin-top:32px; }
+summary { cursor:pointer; padding:8px 0; font-weight:700; color:var(--brand); }
+button, .btn { display:inline-flex; align-items:center; min-height:44px; padding:8px 16px; border-radius:10px; border:1px solid var(--brand); background:var(--card); color:var(--brand); font:inherit; font-size:16px; font-weight:700; text-decoration:none; cursor:pointer; }
+button.main { background:var(--brand); color:#fff; }
+button:focus-visible, .btn:focus-visible, summary:focus-visible { outline:3px solid #f0a23b; outline-offset:2px; }
+.tools { display:flex; flex-wrap:wrap; gap:10px; margin-top:32px; }
+.group { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:16px 0; border-bottom:1px solid var(--line); }
+.group strong { display:block; font-size:20px; }
+.group div:last-child { display:flex; gap:8px; }
+textarea { width:100%; min-height:190px; margin-top:12px; padding:12px; font:inherit; font-size:16px; border:1px solid var(--line); border-radius:10px; }
+footer { margin-top:40px; color:var(--muted); font-size:14px; }
+footer a { color:inherit; }
+.warn { margin-top:16px; padding:12px 16px; border-radius:10px; background:var(--low-bg); color:var(--low); }
+@media print {
+  body { background:#fff; font-size:14pt; }
+  main { width:100%; padding:0; }
+  .tools, details { display:none; }
+  .answer { background:#fff; color:#000; border:2px solid #000; }
+  .nums li { background:#fff; color:#000; border-color:#000; break-inside:avoid; }
+}
+</style>
+</head>
+<body>
+<main id="app"><p>讀取中…</p></main>
+<script>
+const PUBLIC = 'https://woei51014231-beep.github.io/ipad-battery-monitor/';
+const local = location.protocol === 'file:' || location.hostname === 'localhost';
+const GROUPS = [
+  ['1', 'G1-S', '一年級'], ['2', 'G2-S', '二年級'], ['3', 'G3-S', '三年級'],
+  ['4', 'G4-S', '四年級'], ['5', 'G5-S', '五年級'], ['6', 'G6-S', '六年級'],
+  ['601', 'TYESTHSD-61', '六年一班'], ['604', 'TYESTHSD-64', '六年四班'],
+  ['it', '桃小資訊課', '資訊課'], ['en', '英', '英語教室'],
+];
+const app = document.getElementById('app');
+const pad = (n) => String(n).padStart(2, '0');
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const when = (t) => new Date(t).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+
+// 太久沒回報的電量不可信，另外列，不算進「要充電」
+function sortOut(data, prefix) {
+  const t = data.thresholds;
+  const all = data.devices.filter((d) => d.cart === prefix).sort((a, b) => (a.slot ?? 999) - (b.slot ?? 999));
+  const known = (d) => d.battery != null && d.reportedAt && (Date.now() - Date.parse(d.reportedAt)) / 36e5 < t.softStaleHours;
+  return {
+    all,
+    crit: all.filter((d) => known(d) && d.battery < t.critical),
+    low: all.filter((d) => known(d) && d.battery >= t.critical && d.battery < t.low),
+    lost: all.filter((d) => !known(d)),
+    fine: all.filter((d) => known(d) && d.battery >= t.low),
+  };
+}
+const tag = (d) => d.slot == null ? '無編號' : pad(d.slot);
+const list = (a) => a.map(tag).join('、');
+const linkOf = (key) => `${PUBLIC}teacher.html?g=${key}`;
+
+function message(data, [key, prefix, label]) {
+  const s = sortOut(data, prefix);
+  const out = [`【${label}平板充電提醒】${when(data.generatedAt)}`];
+  if (s.crit.length) out.push(`請先充電：${list(s.crit)} 號`);
+  if (s.low.length) out.push(`電量偏低：${list(s.low)} 號`);
+  if (!s.crit.length && !s.low.length) out.push('目前沒有需要充電的平板。');
+  if (s.lost.length) out.push(`請幫忙看一下能不能開機：${list(s.lost)} 號`);
+  if (s.crit.length || s.low.length) out.push('麻煩放回充電車並接好充電線，謝謝老師！');
+  out.push(`最新狀況：${linkOf(key)}`);
+  return out.join('\n');
+}
+
+async function copy(text, btn) {
+  const old = btn.textContent;
+  try { await navigator.clipboard.writeText(text); btn.textContent = '已複製'; }
+  catch { btn.textContent = '請按住文字自行複製'; }
+  setTimeout(() => { btn.textContent = old; }, 2000);
+}
+
+const cells = (a) => a.map((d) => `<li><b>${tag(d)}</b><span>${d.battery == null ? '沒有資料' : d.battery + '%'}</span></li>`).join('');
+const section = (title, note, a, cls, showPct = true) => a.length ? `<section><h2>${title}</h2><p class="sub">${note}</p><ul class="nums ${cls}">${showPct ? cells(a) : a.map((d) => `<li><b>${tag(d)}</b></li>`).join('')}</ul></section>` : '';
+const oldNote = (data) => Date.now() - Date.parse(data.generatedAt) > 3 * 36e5 ? '<p class="warn">資料超過 3 小時沒有更新，請以平板上的電量為準。</p>' : '';
+const foot = (data) => `<footer>${esc(data.school.fullName)}・${esc(data.school.team)}<br>原始專案 Made with ❤️ by <a href="https://cagoooo.github.io/Akai/">阿凱老師</a></footer>`;
+
+function teacherPage(data, group) {
+  const [, prefix, label] = group;
+  const s = sortOut(data, prefix);
+  const need = s.crit.length + s.low.length;
+  document.title = `${label}平板充電狀況`;
+  app.innerHTML = `
+    <h1>${label}平板</h1>
+    <p class="sub">${when(data.generatedAt)} 更新，共 ${s.all.length} 台</p>
+    ${oldNote(data)}
+    <div class="answer">${need ? `有 ${need} 台需要充電` : '目前沒有需要充電的平板'}${need ? '<small>請放回充電車，並確認充電線有接好。</small>' : ''}</div>
+    ${section('請先充電', `電量低於 ${data.thresholds.critical}%`, s.crit, 'crit')}
+    ${section('電量偏低', `電量低於 ${data.thresholds.low}%，今天放學前充電就好`, s.low, 'low')}
+    ${section('請幫忙看一下', '這幾台超過 3 天沒有消息，可能沒電或關機', s.lost, '', false)}
+    ${s.fine.length ? `<details><summary>電量足夠的 ${s.fine.length} 台</summary><ul class="nums">${cells(s.fine)}</ul></details>` : ''}
+    <div class="tools"><button type="button" id="print">列印</button></div>
+    ${foot(data)}`;
+  document.getElementById('print').onclick = () => window.print();
+}
+
+function sendPage(data) {
+  document.title = '分年級發送給老師';
+  app.innerHTML = `
+    <h1>分年級發送給老師</h1>
+    <p class="sub">按「複製文字」，貼到該年級的群組。${when(data.generatedAt)} 更新</p>
+    ${oldNote(data)}
+    <div>${GROUPS.map((g, i) => {
+      const s = sortOut(data, g[1]);
+      const need = s.crit.length + s.low.length;
+      return `<div class="group"><div><strong>${g[2]}</strong><span class="sub">${need ? `${need} 台要充電` : '不用充電'}${s.lost.length ? `，${s.lost.length} 台沒消息` : ''}</span></div>
+        <div><a class="btn" href="?g=${g[0]}">看頁面</a><button type="button" class="main" data-i="${i}">複製文字</button></div></div>`;
+    }).join('')}</div>
+    <h2>文字內容預覽</h2>
+    <textarea id="preview" readonly aria-label="複製的內容"></textarea>
+    ${foot(data)}`;
+  const box = document.getElementById('preview');
+  box.value = message(data, GROUPS[0]);
+  app.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => { box.value = message(data, GROUPS[b.dataset.i]); copy(box.value, b); }; });
+}
+
+(async () => {
+  try {
+    const res = await fetch(`${local ? PUBLIC : ''}data.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    const key = new URLSearchParams(location.search).get('g');
+    const group = GROUPS.find((g) => g[0] === key);
+    group ? teacherPage(data, group) : sendPage(data);
+  } catch (e) {
+    app.innerHTML = '<h1>暫時讀不到資料</h1><p>請檢查網路後重新整理。</p>';
+  }
+})();
+</script>
+</body>
+</html>
