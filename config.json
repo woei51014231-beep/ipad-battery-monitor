@@ -38,5 +38,13 @@
     { "prefix": "G5-T", "label": "老師機", "kind": "teacher" },
     { "prefix": "G6-T", "label": "老師機", "kind": "teacher" }
   ],
-  "otherLabel": "其他"
+  "otherLabel": "其他",
+  "usage": {
+    "since": "2026-12-28",
+    "start": "08:00",
+    "end": "16:00",
+    "dropPerHour": 5,
+    "keepDays": 60,
+    "holidays": ["2027-01-01"]
+  }
 }
