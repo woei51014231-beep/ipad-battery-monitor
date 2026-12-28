@@ -32,6 +32,11 @@ button:focus-visible, .btn:focus-visible, summary:focus-visible { outline:3px so
 .group { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:16px 0; border-bottom:1px solid var(--line); }
 .group strong { display:block; font-size:20px; }
 .group div:last-child { display:flex; gap:8px; }
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:24px; margin:24px 0 16px; padding:20px 0; border-block:1px solid var(--line); }
+.kpis dt { font-weight:700; }
+.kpis dd { margin:0; }
+.kpis .big { font-size:36px; font-weight:700; line-height:1.3; color:var(--brand); }
+.kpis .wait { font-size:24px; color:var(--muted); }
 textarea { width:100%; min-height:190px; margin-top:12px; padding:12px; font:inherit; font-size:16px; border:1px solid var(--line); border-radius:10px; }
 footer { margin-top:40px; color:var(--muted); font-size:14px; }
 footer a { color:inherit; }
@@ -126,16 +131,45 @@ function teacherPage(data, group) {
   document.getElementById('print').onclick = () => window.print();
 }
 
+const NEED_DAYS = 5;
+const pct = (n, total) => total ? `${Math.round(n / total * 100)}%` : '－';
+
+// 使用率是推估值：看最近 5 個已結束的上課日，滿 5 天才顯示
+function usageStats(data) {
+  const ids = new Set(data.devices.filter((d) => GROUPS.some((g) => g[1] === d.cart)).map((d) => d.id));
+  const [today, clock] = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }).split(' ');
+  const days = Object.entries(data.usage || {}).filter(([k]) => k < today || (k === today && clock >= '16:30')).sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-NEED_DAYS);
+  const used = days.map(([, v]) => v.used.filter((i) => ids.has(i)));
+  return { days: days.map(([k]) => k), total: ids.size, any: new Set(used.flat()).size, avg: used.length ? used.reduce((n, u) => n + u.length, 0) / used.length : 0 };
+}
+
+function kpis(data) {
+  const parts = GROUPS.map((g) => sortOut(data, g[1]));
+  const total = parts.reduce((n, s) => n + s.all.length, 0);
+  const fine = parts.reduce((n, s) => n + s.fine.length, 0);
+  const u = usageStats(data);
+  const ready = u.days.length >= NEED_DAYS;
+  const md = (k) => `${Number(k.slice(5, 7))}/${Number(k.slice(8))}`;
+  const wait = `<dd class="big wait">累積中</dd><dd class="sub">已記錄 ${u.days.length} 個上課日，滿 ${NEED_DAYS} 天顯示</dd>`;
+  return `<dl class="kpis">
+    <div><dt>可用率</dt><dd class="big">${pct(fine, total)}</dd><dd class="sub">${total} 台中有 ${fine} 台電量 ${data.thresholds.low}% 以上，且 3 天內有回報</dd></div>
+    <div><dt>使用率（推估）</dt>${ready ? `<dd class="big">${pct(u.any, u.total)}</dd><dd class="sub">${md(u.days[0])} 到 ${md(u.days[u.days.length - 1])} 的 ${NEED_DAYS} 個上課日，有 ${u.any} 台用過</dd>` : wait}</div>
+    <div><dt>平均每日使用（推估）</dt>${ready ? `<dd class="big">${Math.round(u.avg)} 台</dd><dd class="sub">同樣 ${NEED_DAYS} 個上課日的平均</dd>` : wait}</div>
+  </dl>
+  <p class="sub">推估方式：上課時間電量每小時掉 5% 以上，就算可能有使用。邊充電邊用或只用幾分鐘的算不到。</p>`;
+}
+
 function sendPage(data) {
   document.title = '分年級發送給老師';
   app.innerHTML = `
     <h1>分年級發送給老師</h1>
     <p class="sub">按「複製文字」，貼到該年級的群組。${when(data.generatedAt)} 更新</p>
     ${oldNote(data)}
+    ${kpis(data)}
     <div>${GROUPS.map((g, i) => {
       const s = sortOut(data, g[1]);
       const need = s.crit.length + s.low.length;
-      return `<div class="group"><div><strong>${g[2]}</strong><span class="sub">${need ? `${need} 台要充電` : '不用充電'}${s.lost.length ? `，${s.lost.length} 台沒消息` : ''}</span></div>
+      return `<div class="group"><div><strong>${g[2]}</strong><span class="sub">${need ? `${need} 台要充電` : '不用充電'}${s.lost.length ? `，${s.lost.length} 台沒消息` : ''}，可用率 ${pct(s.fine.length, s.all.length)}</span></div>
         <div><a class="btn" href="?g=${g[0]}">看頁面</a><button type="button" class="main" data-i="${i}">複製文字</button></div></div>`;
     }).join('')}</div>
     <h2>文字內容預覽</h2>
